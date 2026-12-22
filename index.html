@@ -320,8 +320,8 @@ body.auth-required .app,body.auth-required .modal-back{display:none}
 @media(max-width:520px){.auth-card{padding:23px}.auth-card h1{font-size:21px}}
 </style>
 </head>
-<body class="auth-required">
-<div id="authGate">
+<body>
+<div id="authGate" style="display:none">
  <section class="auth-card">
   <div class="auth-brand">DŌ<span>IT</span></div>
   <h1 id="authHeading">Your own space. Anywhere.</h1>
@@ -339,6 +339,7 @@ body.auth-required .app,body.auth-required .modal-back{display:none}
   <button class="auth-btn alt" type="button" onclick="signInWithGoogle()">Continue with Google</button>
   <button class="auth-btn alt" id="forgotPassword" type="button" onclick="resetPassword()">Forgot password?</button>
   <div id="authMessage" role="status"></div>
+  <button class="auth-btn alt" type="button" onclick="closeAuthGate()">Continue as Guest</button>
   <div class="small muted" style="margin-top:14px;text-align:center">Your records are private to your account.</div>
  </section>
 </div>
@@ -405,6 +406,39 @@ const SUPABASE_URL='https://jdgffxiqrmoohshlsqzf.supabase.co';
 const SUPABASE_ANON_KEY='sb_publishable_LhfDR61M_pvxWtWoo5NmgA_KOwMGl4r';
 const supabaseClient=(window.supabase && SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('YOUR_'))
  ? window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY) : null;
+const GUEST_STORAGE_KEY='doit_guest_data_v1';
+function saveGuestData(){
+ try{localStorage.setItem(GUEST_STORAGE_KEY,JSON.stringify(data));const status=document.getElementById('cloudStatus');if(status)status.textContent='● Saved on this device';}
+ catch(e){console.error('DŌIT local save failed',e);alert('Could not save on this device. Your browser storage may be full.');}
+}
+function loadGuestData(){
+ try{const saved=localStorage.getItem(GUEST_STORAGE_KEY);data=saved?JSON.parse(saved):JSON.parse(JSON.stringify(seed));}
+ catch(e){data=JSON.parse(JSON.stringify(seed));console.error('Could not read guest data',e);}
+ normalizeUserData();
+}
+function hasGuestData(){
+ return ['commitments','oneoffs','tasks','goals','transactions','plans','vault','notes'].some(k=>Array.isArray(data[k])&&data[k].length>0);
+}
+function mergeGuestIntoCloud(guest){
+ if(!guest||typeof guest!=='object')return;
+ for(const key of ['commitments','oneoffs','tasks','goals','transactions','plans','vault','notes']){
+  if(!Array.isArray(guest[key])||!guest[key].length)continue;
+  if(!Array.isArray(data[key]))data[key]=[];
+  const ids=new Set(data[key].map(x=>x&&x.id).filter(Boolean));
+  guest[key].forEach(item=>{if(!item)return;if(item.id&&ids.has(item.id))return;data[key].push(item);if(item.id)ids.add(item.id)});
+ }
+ if(guest.profile&&typeof guest.profile==='object'){
+  if(!data.profile)data.profile={name:'',phone:'',email:''};
+  for(const k of ['name','phone','email','photo'])if(!data.profile[k]&&guest.profile[k])data.profile[k]=guest.profile[k];
+ }
+ if(guest.settings&&typeof guest.settings==='object'){
+  data.settings=data.settings||{};
+  for(const k of ['language','currency','theme','themePhoto','soundNotifications'])if(guest.settings[k]!==undefined)data.settings[k]=guest.settings[k];
+ }
+ normalizeUserData();
+}
+function openAuthGate(){setAuthMode('signin');document.getElementById('authGate').style.display='flex';}
+function closeAuthGate(){document.getElementById('authGate').style.display='none';authMessage('');}
 function authMessage(message,ok=false){const el=document.getElementById('authMessage');if(el){el.textContent=message;el.classList.toggle('ok',!!ok)}}
 function setAuthMode(mode){
  const signup=mode==='signup';
@@ -468,11 +502,19 @@ async function persistCloudData(){
  try{await cloudSaveQueue;const status=document.getElementById('cloudStatus');if(status)status.textContent='☁ Saved'}catch(err){const status=document.getElementById('cloudStatus');if(status)status.textContent='Sync issue';console.error('DŌIT cloud save failed',err);alert('Your latest change is kept on this device but could not sync to the cloud. Check your connection and Supabase setup, then try again.')}
 }
 async function activateUser(user){
+ const guestSnapshot=(()=>{try{return JSON.parse(localStorage.getItem(GUEST_STORAGE_KEY)||'null')}catch(e){return null}})();
  currentUser=user;
- try{await loadCloudData(user);document.body.classList.remove('auth-required');document.getElementById('authGate').style.display='none';document.getElementById('profileName').textContent=data.profile.name||user.email||'My workspace';let cloud=document.getElementById('cloudStatus');if(!cloud){cloud=document.createElement('span');cloud.id='cloudStatus';document.querySelector('.top').appendChild(cloud)}cloud.textContent='☁ Synced';render();}
- catch(err){currentUser=null;authMessage('Could not load your private cloud data: '+err.message);await supabaseClient.auth.signOut()}
+ try{
+  await loadCloudData(user);
+  if(guestSnapshot&&hasDataObject(guestSnapshot)){mergeGuestIntoCloud(guestSnapshot);await persistCloudData();}
+  closeAuthGate();
+  document.getElementById('profileName').textContent=data.profile.name||user.email||'My workspace';
+  let cloud=document.getElementById('cloudStatus');if(!cloud){cloud=document.createElement('span');cloud.id='cloudStatus';document.querySelector('.top').appendChild(cloud)}cloud.textContent='☁ Synced';
+  render();
+ }catch(err){currentUser=null;authMessage('Could not load your private cloud data: '+err.message);await supabaseClient.auth.signOut()}
 }
-async function signOut(){if(!supabaseClient)return;await supabaseClient.auth.signOut();currentUser=null;document.body.classList.add('auth-required');document.getElementById('authGate').style.display='flex';authMessage('You have logged out.',true)}
+function hasDataObject(obj){return ['commitments','oneoffs','tasks','goals','transactions','plans','vault','notes'].some(k=>Array.isArray(obj[k])&&obj[k].length>0)||!!(obj.profile&&(obj.profile.name||obj.profile.phone||obj.profile.email));}
+async function signOut(){if(!supabaseClient)return;await supabaseClient.auth.signOut();currentUser=null;loadGuestData();document.getElementById('authGate').style.display='none';const status=document.getElementById('cloudStatus');if(status)status.textContent='● Guest mode';render();}
 
 for (const key of ['commitments','oneoffs','tasks','goals','transactions','plans','vault','notes']) if(!Array.isArray(data[key])) data[key]=[];
 if(!data.profile || typeof data.profile!=='object') data.profile={name:'',phone:'',email:''}; if(!data.settings || typeof data.settings!=='object') data.settings={monthlyLimit:0}; data.settings.theme??='light'; data.settings.themePhoto??=''; data.settings.language??='en'; data.settings.currency??='MYR'; data.settings.soundNotifications??=false; data.settings.amountCurrency??=null; data.profile.photo??=''; data.commitments.forEach(x=>{if(!['Once','Daily','Weekly','Monthly','Quarterly','Semi-annually','Annually'].includes(x.frequency))x.frequency='Monthly';x.remarks??='';x.attachments??=[]}); data.oneoffs.forEach(x=>{x.remarks??='';x.attachments??=[]}); data.tasks.forEach(x=>{x.remarks??='';x.attachments??=[]}); data.transactions.forEach(x=>{x.remarks??='';x.attachments??=[]});
@@ -536,7 +578,7 @@ function celebrateGoal(goalName){
 
 let calendarCursor=new Date(); calendarCursor.setDate(1);
 let selectedCalendarDate=new Date().toISOString().slice(0,10);
-function save(){render();if(currentUser)persistCloudData().catch(e=>console.error(e))}
+function save(){render();if(currentUser)persistCloudData().catch(e=>console.error(e));else saveGuestData()}
 function totalCommit(){return data.commitments.reduce((s,x)=>s+Number(x.amount),0)}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderStats(){
@@ -630,7 +672,7 @@ document.addEventListener('change',async e=>{
  for(const file of files){const id='v'+Date.now()+Math.random().toString(36).slice(2,7);let label=prompt(`Label for "${file.name}" (e.g. Schools, Bills, Office):`,'Other');if(label===null)continue;try{await storeVaultBlob(id,file);data.vault.push({id,name:file.name,type:file.type||'application/octet-stream',size:file.size,label:label.trim()||'Other',addedAt:Date.now()})}catch(err){alert('Could not save this file in browser storage.');}}
  save();e.target.value='';
 });
-function settings(){return `<div class="section-grid"><section class="panel full"><div class="panel-head"><div><h2>Language & currency</h2><div class="small muted">Choose the language for the full dashboard interface. Currency changes convert saved financial amounts using a live exchange rate.</div></div></div><div class="section-grid"><div class="field"><label>Language</label><select value="${esc(data.settings.language||'en')}" onchange="setLanguage(this.value)"><option value="en" ${data.settings.language==='en'?'selected':''}>English</option><option value="ms" ${data.settings.language==='ms'?'selected':''}>Bahasa Melayu</option><option value="zh" ${data.settings.language==='zh'?'selected':''}>简体中文</option></select></div><div class="field"><label>Currency</label><select value="${esc(data.settings.currency||'MYR')}" onchange="setCurrency(this.value)">${[['MYR','Malaysian Ringgit (MYR)'],['USD','US Dollar (USD)'],['SGD','Singapore Dollar (SGD)'],['EUR','Euro (EUR)'],['GBP','British Pound (GBP)'],['AUD','Australian Dollar (AUD)'],['IDR','Indonesian Rupiah (IDR)'],['INR','Indian Rupee (INR)'],['JPY','Japanese Yen (JPY)'],['CNY','Chinese Yuan (CNY)']].map(([v,l])=>`<option value="${v}" ${currencyCode()===v?'selected':''}>${l}</option>`).join('')}</select></div></div><p class="small muted">Changing currency converts your commitments, payments, transactions, savings targets, savings balances and monthly expense limit. Your original amounts are retained as the conversion base for future changes.</p></section><section class="panel full"><div class="panel-head"><div><h2>Personal profile</h2><div class="small muted">Update your personal details and profile photo.</div></div></div><form onsubmit="saveProfile(event)"><div class="field"><label>Profile photo</label><div style="display:flex;align-items:center;gap:14px"><div class="avatar" style="width:76px;height:76px;border-radius:22px" id="settingsAvatar">${data.profile.photo?`<img src="${data.profile.photo}" alt="Profile photo">`:esc((data.profile.name||'D').trim().charAt(0).toUpperCase())}</div><div><input type="file" id="profilePhotoInput" accept="image/*"><div class="small muted">Choose a JPG, PNG or other image. It is resized before saving.</div><button type="button" class="mini-btn" onclick="removeProfilePhoto()">Remove photo</button></div></div></div><div class="field"><label>Full name</label><input name="name" value="${esc(data.profile.name||'')}" placeholder="Your name"></div><div class="field"><label>Contact number</label><input name="phone" type="tel" value="${esc(data.profile.phone||'')}" placeholder="e.g. 01X-XXXXXXX"></div><div class="field"><label>Email address</label><input name="email" type="email" value="${esc(data.profile.email||'')}" placeholder="name@example.com"></div><button class="btn">Save profile</button></form></section><section class="panel full"><h2>Appearance & theme</h2><p class="small muted">Choose a colour theme or upload a photo to use as the full dashboard background. Panels, cards and navigation adapt to keep the content readable.</p><div class="theme-swatches"><label class="theme-choice"><input type="radio" name="themeChoice" value="light" ${data.settings.theme==='light'?'checked':''} onchange="setTheme(this.value)"> Classic</label><label class="theme-choice"><input type="radio" name="themeChoice" value="dark" ${data.settings.theme==='dark'?'checked':''} onchange="setTheme(this.value)"> Midnight</label><label class="theme-choice"><input type="radio" name="themeChoice" value="lavender" ${data.settings.theme==='lavender'?'checked':''} onchange="setTheme(this.value)"> Lavender</label><label class="theme-choice"><input type="radio" name="themeChoice" value="ocean" ${data.settings.theme==='ocean'?'checked':''} onchange="setTheme(this.value)"> Ocean</label><label class="theme-choice"><input type="radio" name="themeChoice" value="photo" ${data.settings.theme==='photo'?'checked':''} onchange="setTheme(this.value)"> Photo background</label></div><div class="field"><label>Upload background photo</label><input type="file" id="themePhotoInput" accept="image/*"><div class="small muted">Upload a photo to use as the full dashboard background. Panels, cards and navigation use translucent theme-matched surfaces for readability. The image is resized and saved in this browser.</div>${data.settings.themePhoto?`<img class="photo-preview" src="${data.settings.themePhoto}" alt="Theme background preview"><button type="button" class="mini-btn" onclick="removeThemePhoto()">Remove background photo</button>`:''}</div></section><section class="panel full"><h2>Sound notifications</h2><p class="small muted">Play an alert when a task is due within 3 days or overdue, when monthly expenses reach 10% of recorded monthly income, and a celebration when a savings goal is achieved. Keep DŌIT open for these reminders.</p><label class="theme-choice" style="display:inline-flex;margin-top:8px"><input type="checkbox" ${data.settings.soundNotifications?'checked':''} onchange="setSoundNotifications(this.checked)"> Enable sound notifications</label></section><section class="panel full"><h2>Expense alert</h2><p class="small muted">Set your monthly expense limit in Finance. DŌIT displays a warning at 80% and an alert when you reach or exceed the limit.</p><button class="btn secondary" onclick="setTab('finance')">Go to Finance</button></section><section class="panel full"><h2>Task reminders</h2><p class="small muted">Upcoming tasks due within 3 days and overdue tasks are highlighted while the app is open.</p></section></div>`}
+function settings(){return `<div class="section-grid"><section class="panel full"><div class="panel-head"><div><h2>Account & backup</h2><div class="small muted">${currentUser?'Signed in. Your records sync to your private cloud account.':'Guest mode. Your records are saved only in this browser on this device.'}</div></div></div>${currentUser?`<p class="small muted">Signed in as ${esc(currentUser.email||'Google account')}.</p><button class="btn secondary" type="button" onclick="signOut()">Log out</button>`:`<p class="small muted">Create an account or sign in to back up your information and access it on other devices. Your guest information will be merged into your cloud account after sign-in.</p><button class="btn" type="button" onclick="openAuthGate()">Sign in / Create account</button>`}</section><section class="panel full"><div class="panel-head"><div><h2>Language & currency</h2><div class="small muted">Choose the language for the full dashboard interface. Currency changes convert saved financial amounts using a live exchange rate.</div></div></div><div class="section-grid"><div class="field"><label>Language</label><select value="${esc(data.settings.language||'en')}" onchange="setLanguage(this.value)"><option value="en" ${data.settings.language==='en'?'selected':''}>English</option><option value="ms" ${data.settings.language==='ms'?'selected':''}>Bahasa Melayu</option><option value="zh" ${data.settings.language==='zh'?'selected':''}>简体中文</option></select></div><div class="field"><label>Currency</label><select value="${esc(data.settings.currency||'MYR')}" onchange="setCurrency(this.value)">${[['MYR','Malaysian Ringgit (MYR)'],['USD','US Dollar (USD)'],['SGD','Singapore Dollar (SGD)'],['EUR','Euro (EUR)'],['GBP','British Pound (GBP)'],['AUD','Australian Dollar (AUD)'],['IDR','Indonesian Rupiah (IDR)'],['INR','Indian Rupee (INR)'],['JPY','Japanese Yen (JPY)'],['CNY','Chinese Yuan (CNY)']].map(([v,l])=>`<option value="${v}" ${currencyCode()===v?'selected':''}>${l}</option>`).join('')}</select></div></div><p class="small muted">Changing currency converts your commitments, payments, transactions, savings targets, savings balances and monthly expense limit. Your original amounts are retained as the conversion base for future changes.</p></section><section class="panel full"><div class="panel-head"><div><h2>Personal profile</h2><div class="small muted">Update your personal details and profile photo.</div></div></div><form onsubmit="saveProfile(event)"><div class="field"><label>Profile photo</label><div style="display:flex;align-items:center;gap:14px"><div class="avatar" style="width:76px;height:76px;border-radius:22px" id="settingsAvatar">${data.profile.photo?`<img src="${data.profile.photo}" alt="Profile photo">`:esc((data.profile.name||'D').trim().charAt(0).toUpperCase())}</div><div><input type="file" id="profilePhotoInput" accept="image/*"><div class="small muted">Choose a JPG, PNG or other image. It is resized before saving.</div><button type="button" class="mini-btn" onclick="removeProfilePhoto()">Remove photo</button></div></div></div><div class="field"><label>Full name</label><input name="name" value="${esc(data.profile.name||'')}" placeholder="Your name"></div><div class="field"><label>Contact number</label><input name="phone" type="tel" value="${esc(data.profile.phone||'')}" placeholder="e.g. 01X-XXXXXXX"></div><div class="field"><label>Email address</label><input name="email" type="email" value="${esc(data.profile.email||'')}" placeholder="name@example.com"></div><button class="btn">Save profile</button></form></section><section class="panel full"><h2>Appearance & theme</h2><p class="small muted">Choose a colour theme or upload a photo to use as the full dashboard background. Panels, cards and navigation adapt to keep the content readable.</p><div class="theme-swatches"><label class="theme-choice"><input type="radio" name="themeChoice" value="light" ${data.settings.theme==='light'?'checked':''} onchange="setTheme(this.value)"> Classic</label><label class="theme-choice"><input type="radio" name="themeChoice" value="dark" ${data.settings.theme==='dark'?'checked':''} onchange="setTheme(this.value)"> Midnight</label><label class="theme-choice"><input type="radio" name="themeChoice" value="lavender" ${data.settings.theme==='lavender'?'checked':''} onchange="setTheme(this.value)"> Lavender</label><label class="theme-choice"><input type="radio" name="themeChoice" value="ocean" ${data.settings.theme==='ocean'?'checked':''} onchange="setTheme(this.value)"> Ocean</label><label class="theme-choice"><input type="radio" name="themeChoice" value="photo" ${data.settings.theme==='photo'?'checked':''} onchange="setTheme(this.value)"> Photo background</label></div><div class="field"><label>Upload background photo</label><input type="file" id="themePhotoInput" accept="image/*"><div class="small muted">Upload a photo to use as the full dashboard background. Panels, cards and navigation use translucent theme-matched surfaces for readability. The image is resized and saved in this browser.</div>${data.settings.themePhoto?`<img class="photo-preview" src="${data.settings.themePhoto}" alt="Theme background preview"><button type="button" class="mini-btn" onclick="removeThemePhoto()">Remove background photo</button>`:''}</div></section><section class="panel full"><h2>Sound notifications</h2><p class="small muted">Play an alert when a task is due within 3 days or overdue, when monthly expenses reach 10% of recorded monthly income, and a celebration when a savings goal is achieved. Keep DŌIT open for these reminders.</p><label class="theme-choice" style="display:inline-flex;margin-top:8px"><input type="checkbox" ${data.settings.soundNotifications?'checked':''} onchange="setSoundNotifications(this.checked)"> Enable sound notifications</label></section><section class="panel full"><h2>Expense alert</h2><p class="small muted">Set your monthly expense limit in Finance. DŌIT displays a warning at 80% and an alert when you reach or exceed the limit.</p><button class="btn secondary" onclick="setTab('finance')">Go to Finance</button></section><section class="panel full"><h2>Task reminders</h2><p class="small muted">Upcoming tasks due within 3 days and overdue tasks are highlighted while the app is open.</p></section></div>`}
 function setSoundNotifications(enabled){data.settings.soundNotifications=!!enabled;save();if(enabled)playNotificationTone('success')}
 function saveProfile(e){e.preventDefault();let f=Object.fromEntries(new FormData(e.target));data.profile={...data.profile,...f};save();alert('Profile updated.')}
 function imageToDataURL(file,maxSide=1400,quality=.78){return new Promise((resolve,reject)=>{if(!file||!file.type.startsWith('image/')){reject(new Error('Please choose an image file.'));return}const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this image.'));reader.onload=()=>{const img=new Image();img.onerror=()=>reject(new Error('This image could not be opened.'));img.onload=()=>{const scale=Math.min(1,maxSide/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
@@ -786,12 +828,13 @@ function closeModal(){document.getElementById('modalBack').classList.remove('sho
 document.getElementById('modalBack').addEventListener('click',e=>{if(e.target.id==='modalBack')closeModal()});
 function addSavings(id){let g=data.goals.find(x=>x.id===id);if(!g)return;let wasComplete=Number(g.target)>0&&Number(g.saved)>=Number(g.target);let n=prompt(`How much would you like to add to ${g.name}? (${currencyLabel()})`);if(n!==null&&n.trim()!==''&&Number(n)>0){g.saved+=Number(n);if(!wasComplete&&Number(g.target)>0&&Number(g.saved)>=Number(g.target))celebrateGoal(g.name);save()}}
 document.getElementById('todayLabel').textContent=new Date().toLocaleDateString(localeForLanguage(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}).toUpperCase();
+loadGuestData();
 applyTheme();
-normalizeUserData();
-if(!supabaseClient){authMessage('Setup required: configure your Supabase URL and key in the HTML file.');}
+render();
+if(!supabaseClient){console.warn('Supabase is not configured; DŌIT is running in Guest Mode.');}
 else{
- supabaseClient.auth.getSession().then(({data:{session}})=>{if(session)activateUser(session.user)}).catch(e=>authMessage(e.message));
- supabaseClient.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){currentUser=null;document.body.classList.add('auth-required');document.getElementById('authGate').style.display='flex'}});
+ supabaseClient.auth.getSession().then(({data:{session}})=>{if(session)activateUser(session.user)}).catch(e=>console.error(e));
+ supabaseClient.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'&&!currentUser){loadGuestData();render();}});
 }
 setInterval(checkAutomaticNotifications,60000);
 </script>
