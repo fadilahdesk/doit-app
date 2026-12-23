@@ -821,11 +821,67 @@ function decorateSectionIcons(){
    b.prepend(span);
  });
 }
+function function function advanceCommitmentSchedules(){  const today=new Date().toISOString().slice(0,10);  let changed=false;   data.commitments.forEach(x=>{   if(!x.paid || !x.nextDueDate) return;   if((x.frequency||'Monthly')==='Once') return;    if(x.nextDueDate<=today){    x.paid=false;    x.paidDate=null;    changed=true;   }  });   if(changed){   if(currentUser){    persistCloudData().catch(e=>console.error(e));   }else{    saveGuestData();   }  }   return changed; }{  const today=new Date().toISOString().slice(0,10);  let changed=false;   data.commitments.forEach(x=>{   if(!x.paid || !x.nextDueDate) return;    if((x.frequency||'Monthly')==='Once') return;    if(x.nextDueDate<=today){    x.paid=false;    x.paidDate=null;    changed=true;   }  });   if(changed) save(); }{
+ const today=new Date();
+ today.setHours(0,0,0,0);
 
-function render(){renderStats();renderAlerts();checkAutomaticNotifications();document.getElementById('todayLabel').textContent=new Date().toLocaleDateString(localeForLanguage(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}).toUpperCase();document.getElementById('profileName').textContent=data.profile.name||'Personal workspace';updateProfileAvatar();updateAccountToggle();applyTheme();document.getElementById('view').innerHTML=({overview,commitments,finance,savings,tasks,calendar:calendarPage,vault:vaultPage,notes:notesPage,settings})[activeTab]();document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===activeTab));decorateSectionIcons();translateUI()}
+ data.commitments.forEach(x=>{
+   if(!x.paid || !x.nextDueDate) return;
+
+   const due=new Date(x.nextDueDate+'T00:00:00');
+   if(due>today) return;
+
+   const frequency=x.frequency||'Monthly';
+
+   if(frequency==='Once') return;
+
+   if(!Array.isArray(x.paymentHistory)){
+     x.paymentHistory=[];
+   }
+
+   x.paymentHistory.push({
+     amount:Number(x.amount)||0,
+     paidDate:x.paidDate||new Date().toISOString().slice(0,10),
+     dueDate:x.nextDueDate
+   });
+
+   let next=new Date(due);
+
+   switch(frequency){
+     case 'Daily':
+       next.setDate(next.getDate()+1);
+       break;
+     case 'Weekly':
+       next.setDate(next.getDate()+7);
+       break;
+     case 'Monthly':
+       next.setMonth(next.getMonth()+1);
+       break;
+     case 'Quarterly':
+       next.setMonth(next.getMonth()+3);
+       break;
+     case 'Semi-annually':
+       next.setMonth(next.getMonth()+6);
+       break;
+     case 'Annually':
+       next.setFullYear(next.getFullYear()+1);
+       break;
+     default:
+       return;
+   }
+
+   x.nextDueDate=next.getFullYear()+'-'+
+     String(next.getMonth()+1).padStart(2,'0')+'-'+
+     String(next.getDate()).padStart(2,'0');
+
+   x.paid=false;
+   x.paidDate=null;
+ });
+}
+function render(){advanceCommitmentSchedules();renderStats();renderAlerts();checkAutomaticNotifications();document.getElementById('todayLabel').textContent=new Date().toLocaleDateString(localeForLanguage(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}).toUpperCase();document.getElementById('profileName').textContent=data.profile.name||'Personal workspace';updateProfileAvatar();updateAccountToggle();applyTheme();document.getElementById('view').innerHTML=({overview,commitments,finance,savings,tasks,calendar:calendarPage,vault:vaultPage,notes:notesPage,settings})[activeTab]();document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===activeTab));decorateSectionIcons();translateUI()}
 function setTab(t){activeTab=t;render();document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));decorateSectionIcons()}
 document.getElementById('tabs').addEventListener('click',e=>{let b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
-function toggleItem(type,id){  let arr=type==='task'?data.tasks:type==='oneoff'?data.oneoffs:data.commitments;  let x=arr.find(item=>item.id===id);   if(!x)return;   if(type==='task'){    x.done=!x.done;  }else if(type==='commitment'){    x.paid=!x.paid;     if(x.paid){      x.paidDate=new Date().toISOString().slice(0,10);    }else{      x.paidDate=null;    }  }else{    x.paid=!x.paid;  }   save(); }{let arr=type==='task'?data.tasks:type==='oneoff'?data.oneoffs:data.commitments;let x=arr.find(x=>x.id===id);if(x){if(type==='task')x.done=!x.done;else x.paid=!x.paid;save()}}
+function addCommitmentPeriod(date,frequency){  const d=new Date(date+'T00:00:00');  const day=d.getDate();   switch(frequency){   case 'Daily':    d.setDate(d.getDate()+1);    break;   case 'Weekly':    d.setDate(d.getDate()+7);    break;   case 'Monthly':   case 'Quarterly':   case 'Semi-annually':   case 'Annually': {    const months={     'Monthly':1,     'Quarterly':3,     'Semi-annually':6,     'Annually':12    }[frequency];     d.setDate(1);    d.setMonth(d.getMonth()+months);    const lastDay=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();    d.setDate(Math.min(day,lastDay));    break;   }   default:    return null;  }   return d.getFullYear()+'-'+   String(d.getMonth()+1).padStart(2,'0')+'-'+   String(d.getDate()).padStart(2,'0'); }  function toggleItem(type,id){  let arr=type==='task'?data.tasks:   type==='oneoff'?data.oneoffs:data.commitments;   let x=arr.find(item=>item.id===id);  if(!x)return;   if(type==='task'){   x.done=!x.done;  }else if(type==='commitment'){   if(!x.paid){    const paidDate=new Date().toISOString().slice(0,10);    const dueDate=x.nextDueDate||x.date||paidDate;     if(!Array.isArray(x.paymentHistory)){     x.paymentHistory=[];    }     x.paymentHistory.push({     amount:Number(x.amount)||0,     dueDate,     paidDate    });     x.paid=true;    x.paidDate=paidDate;     if((x.frequency||'Monthly')!=='Once'){     let next=addCommitmentPeriod(dueDate,x.frequency||'Monthly');      while(next && next<=paidDate){      next=addCommitmentPeriod(next,x.frequency||'Monthly');     }      x.nextDueDate=next;    }   }else{    x.paid=false;    x.paidDate=null;   }  }else{   x.paid=!x.paid;  }   save(); }  let arr=type==='task'?data.tasks:type==='oneoff'?data.oneoffs:data.commitments;  let x=arr.find(item=>item.id===id);   if(!x)return;   if(type==='task'){    x.done=!x.done;  }else if(type==='commitment'){    x.paid=!x.paid;     if(x.paid){      x.paidDate=new Date().toISOString().slice(0,10);    }else{      x.paidDate=null;    }  }else{    x.paid=!x.paid;  }   save(); }{let arr=type==='task'?data.tasks:type==='oneoff'?data.oneoffs:data.commitments;let x=arr.find(x=>x.id===id);if(x){if(type==='task')x.done=!x.done;else x.paid=!x.paid;save()}}
 function openModal(type, existing=null){
  const specs={
  commitment:['Commitment',[['name','Name','text'],['amount',`Amount (${currencyLabel()})`,'number'],['frequency','Frequency','frequency'],['date','First payment date','date']]],
