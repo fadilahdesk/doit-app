@@ -638,7 +638,7 @@ function celebrateGoal(goalName){
 let calendarCursor=new Date(); calendarCursor.setDate(1);
 let selectedCalendarDate=new Date().toISOString().slice(0,10);
 function save(){render();if(currentUser)persistCloudData().catch(e=>console.error(e));else saveGuestData()}
-function totalCommit(){return data.commitments.reduce((s,x)=>s+Number(x.amount),0)}
+function monthlyEquivalentCommitment(x){  const amount=Number(x.amount)||0;   switch(x.frequency||'Monthly'){   case 'Once':   case 'once':   case 'One-time':     return 0;    case 'Daily':   case 'daily':     return amount*365/12;    case 'Weekly':   case 'weekly':     return amount*52/12;    case 'Monthly':   case 'monthly':     return amount;    case 'Quarterly':   case 'quarterly':     return amount/3;    case 'Semi-annually':   case 'semi-annually':     return amount/6;    case 'Annually':   case 'annually':     return amount/12;    default:     return amount;  } }  function totalCommit(){  return data.commitments.reduce((total,item)=>{   return total+monthlyEquivalentCommitment(item);  },0); }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderStats(){
  const outstanding=data.commitments.filter(x=>!x.paid).reduce((s,x)=>s+Number(x.amount),0);
