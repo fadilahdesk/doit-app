@@ -852,7 +852,7 @@ function openModal(type, existing=null){
      for(const file of (fd.getAll('attachments')||[])){if(file&&file.name)attachments.push(await readAttachment(file));}
    }catch(err){alert(err.message);return}
    let record;
-   if(type==='commitment')record={id,name:f.name,amount:+f.amount,frequency:f.frequency||'Monthly',paid:existing?.paid||false,remarks:f.remarks||'',attachments};
+   if(type==='commitment')record={  id,  name:f.name,  amount:+f.amount,  frequency:f.frequency||'Monthly',  date:f.date||existing?.date||new Date().toISOString().slice(0,10),  paid:existing?.paid||false,  paymentHistory:existing?.paymentHistory||[],  nextDueDate:existing?.nextDueDate||f.date||new Date().toISOString().slice(0,10),  remarks:f.remarks||'',  attachments };
    if(type==='oneoff')record={id,name:f.name,amount:+f.amount,paid:existing?.paid||false,remarks:f.remarks||'',attachments};
    if(type==='task')record={id,name:f.name,date:f.date,done:existing?.done||false,remarks:f.remarks||'',attachments};
    if(type==='plan')record={id,title:f.title,date:f.date,time:f.time||'',location:f.location||'',notes:f.remarks||'',attachments};
