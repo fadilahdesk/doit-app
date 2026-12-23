@@ -828,7 +828,7 @@ document.getElementById('tabs').addEventListener('click',e=>{let b=e.target.clos
 function toggleItem(type,id){let arr=type==='task'?data.tasks:type==='oneoff'?data.oneoffs:data.commitments;let x=arr.find(x=>x.id===id);if(x){if(type==='task')x.done=!x.done;else x.paid=!x.paid;save()}}
 function openModal(type, existing=null){
  const specs={
- commitment:['Commitment',[['name','Name','text'],['amount',`Amount (${currencyLabel()})`,'number'],['frequency','Frequency','frequency']]],
+ commitment:['Commitment',[['name','Name','text'],['amount',`Amount (${currencyLabel()})`,'number'],['frequency','Frequency','frequency'],['date','First payment date','date']]],
  oneoff:['One-off payment',[['name','Name','text'],['amount',`Amount (${currencyLabel()})`,'number']]],
  task:['Task',[['name','Task name','text'],['date','Due date','date']]],
  plan:['Calendar plan',[['title','Plan / event title','text'],['date','Date','date'],['time','Time (optional)','time'],['location','Location (optional)','text']]],
